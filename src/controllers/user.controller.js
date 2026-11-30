@@ -25,6 +25,7 @@ export const createUserSchema = z.object({
 export const updateUserSchema = z.object({
   name: z.string().trim().min(1, 'Name is required.').max(255).optional(),
   email: z.string().trim().email('Valid email address is required.').max(255).optional(),
+  currentPassword: z.string().optional().nullable(),
   password: z.string().min(6, 'Password must be at least 6 characters.').optional().nullable(),
   role: z.enum(['admin', 'accountant', 'customer']).optional(),
   title: z.string().trim().max(100).optional().nullable(),
@@ -232,7 +233,7 @@ export async function createUser(req, res) {
 export async function updateUser(req, res) {
   try {
     const { id } = req.params;
-    const { name, email, password, role, title, customerId, permissions, isActive } = req.validatedBody;
+    const { name, email, currentPassword, password, role, title, customerId, permissions, isActive } = req.validatedBody;
 
     const existing = await prisma.user.findUnique({ where: { id } });
     if (!existing) {
@@ -264,6 +265,23 @@ export async function updateUser(req, res) {
     }
 
     if (password && password.trim().length >= 6) {
+      if (req.user.id === id || (currentPassword !== undefined && currentPassword !== null && currentPassword !== '')) {
+        if (!currentPassword) {
+          return res.status(400).json({
+            status: 'error',
+            code: 'CURRENT_PASSWORD_REQUIRED',
+            message: 'Current password is required to change your password.',
+          });
+        }
+        const isCurrentValid = await bcrypt.compare(currentPassword, existing.passwordHash);
+        if (!isCurrentValid) {
+          return res.status(400).json({
+            status: 'error',
+            code: 'INVALID_CURRENT_PASSWORD',
+            message: 'Current password is incorrect.',
+          });
+        }
+      }
       updateData.passwordHash = await bcrypt.hash(password.trim(), 12);
     }
 
